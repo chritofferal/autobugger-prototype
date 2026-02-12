@@ -1,4 +1,4 @@
-name: Claude Bug Fix
+name: Claude Bug Analyze
 
 on:
   workflow_dispatch:
@@ -14,17 +14,12 @@ on:
         required: true
 
 jobs:
-  analyze-and-fix:
+  analyze:
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
-      pull-requests: write
 
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
@@ -37,14 +32,14 @@ jobs:
       - name: Install Claude Code
         run: npm install -g @anthropic-ai/claude-code
 
-      - name: Run Claude Code to fix the bug
+      - name: Analyze the bug with Claude Code
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
         run: |
           claude -p \
-            --allowedTools "Bash(npm test*),Read,Edit,Grep,Glob" \
+            --allowedTools "Bash(npm test*),Read,Grep,Glob" \
             --output-format json \
-            "You are an automated bug-fixing agent. Fix the following bug:
+            "You are an automated bug analysis agent. Analyze the following bug and suggest a fix. Do NOT edit any files — only read and analyze.
 
             Issue: ${{ inputs.issue_key }}
             Summary: ${{ inputs.issue_summary }}
@@ -53,56 +48,64 @@ jobs:
             Instructions:
             1. Read the relevant source code files to understand the codebase
             2. Identify the root cause of the bug
-            3. Implement a fix
-            4. Run the tests with 'npm test' to verify your fix works
-            5. If tests fail, iterate on your fix until they pass
+            3. Run the tests with 'npm test' to see which tests fail
+            4. Describe the exact fix needed (file, line, what to change)
+            5. Explain why the fix works
 
-            Only modify source code in src/. Do not modify tests." \
+            Format your response as:
+            ## Root Cause
+            (what's wrong and where)
+
+            ## Suggested Fix
+            (exact code change needed — file, line number, before/after)
+
+            ## Confidence
+            (high/medium/low and why)
+
+            ## Related Tests
+            (which tests are affected)" \
             > claude-output.json
 
-      - name: Create branch and commit fix
-        run: |
-          git config user.name "AutoBugger Bot"
-          git config user.email "autobugger-bot@users.noreply.github.com"
-          BRANCH_NAME="claude/${{ inputs.issue_key }}"
-          git checkout -b "$BRANCH_NAME"
-          git add -A
-          git diff --cached --quiet && echo "No changes to commit" && exit 0
-          git commit -m "fix(${{ inputs.issue_key }}): ${{ inputs.issue_summary }}
-
-          Automated fix by Claude Code.
-
-          Co-Authored-By: Claude Opus 4.6 <noreply@anthropic.com>"
-          git push origin "$BRANCH_NAME"
-
-      - name: Create Pull Request
+      - name: Post analysis to Jira
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          JIRA_URL: ${{ secrets.JIRA_URL }}
+          JIRA_EMAIL: ${{ secrets.JIRA_EMAIL }}
+          JIRA_API_TOKEN: ${{ secrets.JIRA_API_TOKEN }}
         run: |
-          BRANCH_NAME="claude/${{ inputs.issue_key }}"
-
-          # Extract result text from Claude output
-          RESULT=$(node -e "
+          # Extract the analysis from Claude's output
+          ANALYSIS=$(node -e "
             const fs = require('fs');
             const data = JSON.parse(fs.readFileSync('claude-output.json', 'utf8'));
-            console.log(data.result || 'No details available');
-          " 2>/dev/null || echo "See diff for details")
+            const result = data.result || 'Analysis failed — no output from Claude.';
+            const cost = data.total_cost_usd || 'unknown';
+            const duration = data.duration_ms ? (data.duration_ms / 1000).toFixed(1) : 'unknown';
+            const output = result + '\n\n---\n_AutoBugger analysis completed in ' + duration + 's (cost: $' + cost + ')_';
+            console.log(output);
+          ")
 
-          gh pr create \
-            --base main \
-            --head "$BRANCH_NAME" \
-            --title "fix(${{ inputs.issue_key }}): ${{ inputs.issue_summary }}" \
-            --body "## Automated Bug Fix
+          # Post comment to Jira using the REST API
+          # The Jira Cloud REST API v3 uses Atlassian Document Format (ADF) for comments
+          ESCAPED_ANALYSIS=$(echo "$ANALYSIS" | node -e "
+            const lines = require('fs').readFileSync('/dev/stdin', 'utf8');
+            // Build ADF document with the analysis as plain text paragraphs
+            const paragraphs = lines.split('\n').map(line => ({
+              type: 'paragraph',
+              content: line.length > 0 ? [{ type: 'text', text: line }] : [{ type: 'text', text: ' ' }]
+            }));
+            const doc = {
+              body: {
+                type: 'doc',
+                version: 1,
+                content: paragraphs
+              }
+            };
+            console.log(JSON.stringify(doc));
+          ")
 
-          **Jira Issue:** ${{ inputs.issue_key }}
-          **Summary:** ${{ inputs.issue_summary }}
+          curl -s -X POST \
+            "${JIRA_URL}/rest/api/3/issue/${{ inputs.issue_key }}/comment" \
+            -u "${JIRA_EMAIL}:${JIRA_API_TOKEN}" \
+            -H 'Content-Type: application/json' \
+            -d "$ESCAPED_ANALYSIS"
 
-          ### Description
-          ${{ inputs.issue_description }}
-
-          ### Claude's Analysis
-          ${RESULT}
-
-          ---
-          *This PR was automatically generated by AutoBugger using Claude Code.*
-          *A human must review and approve before merging.*"
+          echo "Analysis posted to ${{ inputs.issue_key }}"
