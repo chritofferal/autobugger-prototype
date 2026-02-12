@@ -35,7 +35,7 @@ app.get('/api/users', (req, res) => {
 
 // Get user by ID
 app.get('/api/users/:id', (req, res) => {
-  const user = users.find(u => u.id === req.params.id); // BUG 1: comparing number to string
+  const user = users.find(u => u.id === parseInt(req.params.id));
   if (!user) {
     return res.status(404).json({ error: 'User not found' });
   }
