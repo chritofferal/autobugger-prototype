@@ -66,6 +66,13 @@ jobs:
             (which tests are affected)" \
             > claude-output.json
 
+      - name: Debug - show raw Claude output
+        run: |
+          echo "=== Raw Claude output ==="
+          cat claude-output.json
+          echo ""
+          echo "=== End raw output ==="
+
       - name: Post analysis to Jira
         env:
           JIRA_URL: ${{ secrets.JIRA_URL }}
@@ -76,10 +83,11 @@ jobs:
           ANALYSIS=$(node -e "
             const fs = require('fs');
             const data = JSON.parse(fs.readFileSync('claude-output.json', 'utf8'));
-            const result = data.result || 'Analysis failed — no output from Claude.';
-            const cost = data.total_cost_usd || 'unknown';
+            // Try multiple possible field names for the result
+            const result = data.result || data.text || data.content || data.response || data.message || 'Analysis failed — no output from Claude.';
+            const cost = data.total_cost_usd || data.cost_usd || 'unknown';
             const duration = data.duration_ms ? (data.duration_ms / 1000).toFixed(1) : 'unknown';
-            const output = result + '\n\n---\n_AutoBugger analysis completed in ' + duration + 's (cost: $' + cost + ')_';
+            const output = result + '\n\n---\n_AutoBugger analysis completed in ' + duration + 's (cost: \$' + cost + ')_';
             console.log(output);
           ")
 
