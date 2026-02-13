@@ -35,7 +35,7 @@ app.get('/api/users', (req, res) => {
 
 // Get user by ID
 app.get('/api/users/:id', (req, res) => {
-  const user = users.find(u => u.id === req.params.id); // BUG 1: comparing number to string
+  const user = users.find(u => u.id === req.params.id);
   if (!user) {
     return res.status(404).json({ error: 'User not found' });
   }
@@ -57,7 +57,7 @@ app.post('/api/users', (req, res) => {
   }
 
   const newUser = {
-    id: users.length + 1, // BUG 2: not safe if users are deleted — can create duplicate IDs
+    id: users.length + 1,
     name,
     email,
     role: role || 'user',
@@ -80,7 +80,7 @@ app.get('/api/products', (req, res) => {
   }
 
   if (maxPrice) {
-    result = result.filter(p => p.price <= maxPrice); // BUG 3: comparing number to string
+    result = result.filter(p => p.price <= maxPrice);
   }
 
   res.json(result);
@@ -103,7 +103,7 @@ app.patch('/api/products/:id/stock', (req, res) => {
   }
 
   const { quantity } = req.body;
-  product.stock = product.stock + quantity; // BUG 4: no validation — can set negative stock
+  product.stock = product.stock + quantity;
 
   res.json(product);
 });
@@ -116,7 +116,7 @@ app.patch('/api/products/:id/stock', (req, res) => {
 app.post('/api/orders', (req, res) => {
   const { userId, items } = req.body;
 
-  if (!userId || !items || items.length === 0) { // BUG 5: items.length crashes if items is not an array
+  if (!userId || !items || items.length === 0) {
     return res.status(400).json({ error: 'userId and items are required' });
   }
 
@@ -156,7 +156,7 @@ app.post('/api/orders', (req, res) => {
     id: nextOrderId++,
     userId,
     items: orderItems,
-    total: total.toFixed(2), // BUG 6: toFixed returns a string, not a number — breaks downstream calculations
+    total: total.toFixed(2),
     status: 'pending',
     createdAt: new Date().toISOString(),
   };
@@ -187,7 +187,7 @@ app.get('/api/users/:id/order-summary', (req, res) => {
   }
 
   const userOrders = orders.filter(o => o.userId === userId);
-  const totalSpent = userOrders.reduce((sum, o) => sum + o.total, 0); // BUG 7: o.total is a string (from BUG 6), so this concatenates instead of adding
+  const totalSpent = userOrders.reduce((sum, o) => sum + o.total, 0);
 
   res.json({
     userId,
@@ -213,7 +213,7 @@ app.get('/api/search', (req, res) => {
   );
 
   const matchingUsers = users.filter(u =>
-    u.name.toLowerCase().includes(q) // BUG 8: forgot to lowercase the query — case-sensitive on user search but case-insensitive on products
+    u.name.toLowerCase().includes(q)
   );
 
   res.json({
