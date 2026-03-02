@@ -39,31 +39,69 @@ jobs:
           claude -p \
             --allowedTools "Bash(npm test*),Read,Grep,Glob" \
             --output-format json \
-            "You are an automated bug analysis agent. Analyze the following bug and suggest a fix. Do NOT edit any files — only read and analyze.
+            "You are an automated bug triage agent. Your job is to analyze a bug report and determine whether you can identify the root cause in the codebase.
 
             Issue: ${{ inputs.issue_key }}
             Summary: ${{ inputs.issue_summary }}
             Description: ${{ inputs.issue_description }}
 
-            Instructions:
-            1. Read the relevant source code files to understand the codebase
-            2. Identify the root cause of the bug
-            3. Run the tests with 'npm test' to see which tests fail
-            4. Describe the exact fix needed (file, line, what to change)
-            5. Explain why the fix works
+            IMPORTANT: Do NOT edit any files. Only read and analyze.
 
-            Format your response as:
+            STEP 1 — Assess the ticket
+            Before touching the codebase, evaluate the bug report:
+            - Does it describe a specific symptom (error message, wrong behavior, crash)?
+            - Does it point to a specific area (endpoint, page, feature, function)?
+            - Is there enough detail to narrow your search?
+
+            If the ticket is too vague to act on (e.g. 'it is broken', 'not working', no specifics), STOP HERE and respond with the Insufficient Information format below. Do not scan the codebase looking for random issues to report.
+
+            STEP 2 — Investigate
+            Only if the ticket gives you enough to go on:
+            1. Read the relevant source code files
+            2. Run tests with 'npm test' to see current failures
+            3. Trace the specific symptom described in the ticket to its root cause
+            4. Describe the exact fix needed
+
+            CRITICAL: Every finding you report must be directly connected to what the ticket describes. If you find other bugs along the way that are unrelated to this ticket, ignore them. You are answering one question: what causes the specific problem reported in this ticket?
+
+            STEP 3 — Calibrate confidence
+            Be honest about what you found:
+            - High: you traced the exact symptom to a specific line/logic error and the fix is clear
+            - Medium: you found a likely cause but cannot fully verify it
+            - Low: you found something suspicious but are not confident it explains the reported symptom
+            - None: you could not connect any code issue to what the ticket describes
+
+            If your confidence is None, use the Insufficient Information format.
+
+            ---
+
+            FORMAT A — Analysis (use when you identified a root cause)
+
             ## Root Cause
-            (what's wrong and where)
+            (what is wrong, where in the code, and how it connects to the reported symptom)
 
             ## Suggested Fix
-            (exact code change needed — file, line number, before/after)
+            (exact code change needed: file, line number, before/after)
 
             ## Confidence
-            (high/medium/low and why)
+            (high/medium/low — with a one-sentence explanation of why)
 
             ## Related Tests
-            (which tests are affected)" \
+            (which tests are affected and what they show)
+
+            ---
+
+            FORMAT B — Insufficient Information (use when you cannot identify the root cause)
+
+            ## Unable to Identify Root Cause
+
+            **Reason:** (one of: ticket too vague / symptom not reproducible from description / could not trace to specific code)
+
+            **What would help:**
+            - (specific questions or details that would make this actionable, e.g. 'which endpoint returns the error?', 'what input triggers this?', 'is there an error message?')
+
+            **Codebase health note:** (optional, only if tests revealed something relevant)
+            " \
             > claude-output.json
 
       - name: Debug - show raw Claude output
